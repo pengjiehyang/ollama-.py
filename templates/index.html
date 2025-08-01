@@ -1368,10 +1368,12 @@
     let recognition = null;
     let realtimeRecognition = null;
     let isSpeaking = false;
+    
+    // --- NEW: Manual state flag for robust voice input control ---
+    let isRecognitionActive = false;
 
     let isRealtimeSessionRunning = false;
     let isRealtimeRecognitionPaused = false;
-
 
     let resolveModalPromise;
 
@@ -1442,29 +1444,38 @@
         updateModelSelectBasedOnPlatform();
 
         if (SpeechRecognition) {
+            // Manual Voice Input Recognition
             recognition = new SpeechRecognition();
             recognition.continuous = false;
             recognition.interimResults = false;
             recognition.lang = 'zh-TW';
 
+            // --- MODIFIED: State management for manual recognition ---
+            recognition.onstart = () => {
+                isRecognitionActive = true;
+                getEl("#toggleVoiceInputBtn").classList.add("active");
+            };
             recognition.onresult = (event) => {
                 const transcript = event.results[0][0].transcript;
                 getEl("#ollamaPrompt").value = transcript;
-                getEl("#toggleVoiceInputBtn").classList.remove("active");
             };
             recognition.onerror = (event) => {
+                isRecognitionActive = false; // Ensure state is reset on error
                 console.error('Speech recognition error (manual):', event.error);
                 getEl("#toggleVoiceInputBtn").classList.remove("active");
                 if (event.error === 'not-allowed' || event.error === 'permission-denied') {
                     showAlert("語音輸入需要麥克風權限。請檢查瀏覽器設定。", "權限錯誤");
-                } else if (event.error !== 'no-speech') {
+                } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
                     showAlert(`語音輸入錯誤: ${event.error}`, "語音錯誤");
                 }
             };
             recognition.onend = () => {
+                isRecognitionActive = false;
                 getEl("#toggleVoiceInputBtn").classList.remove("active");
             };
+            // --- END MODIFICATION ---
 
+            // Real-time Voice Chat Recognition
             realtimeRecognition = new SpeechRecognition();
             realtimeRecognition.continuous = true;
             realtimeRecognition.interimResults = true;
@@ -1854,24 +1865,23 @@
                     playSpeech(textToSpeak);
                 }
             }
-
+            
+            // --- MODIFIED: Voice input button click handler ---
             const toggleVoiceInputBtn = event.target.closest("#toggleVoiceInputBtn");
             if (toggleVoiceInputBtn) {
-                if (recognition.recognizing) {
+                if (isRecognitionActive) {
                     recognition.stop();
-                    toggleVoiceInputBtn.classList.remove("active");
                 } else {
                     try {
                         recognition.start();
-                        toggleVoiceInputBtn.classList.add("active");
                         getEl("#ollamaPrompt").value = "";
                     } catch (e) {
                         console.error("Error starting speech recognition:", e);
-                        showAlert("無法啟動語音輸入。請檢查麥克風權限或瀏覽器支援。", "語音錯誤");
-                        toggleVoiceInputBtn.classList.remove("active");
+                        showAlert("無法啟動語音輸入。請檢查麥克風權限或瀏覽器支援。\n\n提示：如果您是首次使用，請嘗試刷新頁面並允許麥克風權限。", "語音錯誤");
                     }
                 }
             }
+            // --- END MODIFICATION ---
         });
 
         const speechRateSlider = getEl("#speechRateSlider");
@@ -2099,14 +2109,11 @@
                                 try {
                                     const jsonChunk = JSON.parse(line);
                                     
-                                    // ▼▼▼ CRITICAL BUG FIX HERE ▼▼▼
-                                    // Changed from `jsonChunk.response` to `jsonChunk.message.content`
                                     if (jsonChunk.message && jsonChunk.message.content) {
                                         assistantResponseContent += jsonChunk.message.content;
                                         aiResponseTextSpan.innerHTML = marked.parse(assistantResponseContent); 
                                         responseDiv.scrollTop = responseDiv.scrollHeight;
                                     }
-                                    // ▲▲▲ END OF BUG FIX ▲▲▲
 
                                 } catch (e) {
                                     console.warn("Failed to parse JSON line:", line, e);
@@ -2918,3 +2925,4 @@
 </script>
 </body>
 </html>
+```
